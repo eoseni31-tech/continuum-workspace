@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>CONTINUUM — Care Operations Workspace</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.development.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.development.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.22.20/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+--bg:#120b07;--surface:#1a100b;--elev:#24170f;--highlight:#302015;
+--gold:#c9a96b;--gold2:#e0c895;--cream:#f5eee4;--text:#e8ddce;
+--muted:#a79787;--dim:#756556;--border:#3a291c;--risk:#b86a4e;
+--normal:#829078;--warning:#bd9c57;
+}
+*{box-sizing:border-box}html,body,#root{margin:0;width:100%;height:100%;background:var(--bg)}
+body{font-family:Inter,system-ui,sans-serif;color:var(--text);font-size:13px;-webkit-font-smoothing:antialiased}
+.serif{font-family:"Playfair Display",serif}.mono{font-family:"JetBrains Mono",monospace}
+button,input,select,textarea{font:inherit}button{cursor:pointer}
+::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px}
+::-webkit-scrollbar-track{background:transparent}
+.fade{animation:fade .3s ease both}@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@media(max-width:768px){.desktop-only{display:none!important}}
+</style>
+</head>
+<body><div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect}=React;
+
+const pathwayTemplate={
+ id:"PATH-GEN-01",name:"General Post-Discharge",version:"v1.0",
+ milestones:[
+  {id:"M1",name:"Discharge",offset:0,kind:"Administrative",evidence:"Discharge record"},
+  {id:"M2",name:"Day 3 Check-In",offset:3,kind:"Follow-Up",evidence:"Contact outcome"},
+  {id:"M3",name:"Day 7 Follow-Up",offset:7,kind:"Follow-Up",evidence:"Appointment / contact confirmation"},
+  {id:"M4",name:"Day 14 Evidence Gate",offset:14,kind:"Verification",evidence:"Completion evidence"},
+  {id:"M5",name:"Day 30 Care Review",offset:30,kind:"Review",evidence:"Review outcome"}
+ ]};
+
+const seed=[
+ {id:"PT-110",name:"J. Carter",contact:"+1 ••• ••• 110",discharge:"14 Aug 2026",pathway:"General Post-Discharge",status:"Active",
+  obligations:[
+   {id:"OBL-110-A",label:"Day 7 Follow-Up",due:"21 Aug 2026",state:"DETECTED",severity:"CLINICAL REVIEW",reason:"Follow-up evidence requires review.",owner:"Care Manager",evidence:"",decision:"",history:["09:12 · Continuum · Exception detected"]},
+   {id:"OBL-110-B",label:"Day 14 Evidence Gate",due:"28 Aug 2026",state:"ASSIGNED",severity:"ACTION REQUIRED",reason:"Evidence checkpoint scheduled for verification.",owner:"Care Manager",evidence:"",decision:"",history:["09:15 · Care Manager · Owner assigned"]}
+ ]},
+ {id:"PT-117",name:"A. Williams",contact:"+44 •••• •• 117",discharge:"09 Aug 2026",pathway:"General Post-Discharge",status:"Active",
+  obligations:[{id:"OBL-117-A",label:"Day 14 Evidence Gate",due:"23 Aug 2026",state:"DETECTED",severity:"OVERDUE",reason:"Expected follow-up evidence has not been confirmed.",owner:"Unassigned",evidence:"",decision:"",history:["08:42 · Continuum · Milestone window missed"]}]},
+ {id:"PT-124",name:"M. Hassan",contact:"+971 •• ••• 124",discharge:"12 Aug 2026",pathway:"General Post-Discharge",status:"Active",
+  obligations:[{id:"OBL-124-A",label:"Day 3 Follow-Up",due:"15 Aug 2026",state:"IN PROGRESS",severity:"ACTION REQUIRED",reason:"Scheduled check-in needs completion.",owner:"Care Manager",evidence:"",decision:"",history:["10:04 · Care Manager · Outreach started"]}]},
+ {id:"PT-131",name:"L. Nguyen",contact:"+31 •• ••• 131",discharge:"13 Aug 2026",pathway:"General Post-Discharge",status:"Active",
+  obligations:[{id:"OBL-131-A",label:"Appointment Confirmation",due:"16 Aug 2026",state:"PENDING OUTCOME",severity:"ACTION REQUIRED",reason:"Appointment confirmation could not yet be verified.",owner:"Care Manager",evidence:"Clinic confirmed appointment for 20 Aug.",decision:"",history:["11:02 · Care Manager · Follow-up outcome recorded"]}]}
+];
+
+function App(){
+ const [patients,setPatients]=useState(()=>{try{return JSON.parse(localStorage.getItem("continuum_v2"))||seed}catch{return seed}});
+ const [page,setPage]=useState("overview"),[selectedPatient,setSelectedPatient]=useState(null),[selectedOb,setSelectedOb]=useState(null);
+ const [filter,setFilter]=useState("ALL"),[search,setSearch]=useState(""),[toast,setToast]=useState(""),[showAdd,setShowAdd]=useState(false),[mobileNav,setMobileNav]=useState(false);
+ useEffect(()=>localStorage.setItem("continuum_v2",JSON.stringify(patients)),[patients]);
+ const notify=m=>{setToast(m);setTimeout(()=>setToast(""),2200)};
+ const obligations=patients.flatMap(p=>p.obligations.map(o=>({...o,patientId:p.id,patientName:p.name})));
+ const active=obligations.filter(o=>!["RESOLVED","CANCELLED"].includes(o.state));
+ const updateOb=(pid,oid,patch)=>{
+  setPatients(ps=>ps.map(p=>p.id===pid?{...p,obligations:p.obligations.map(o=>o.id===oid?{...o,...patch}:o)}:p));
+ };
+ const log=(pid,oid,msg)=>setPatients(ps=>ps.map(p=>p.id===pid?{...p,obligations:p.obligations.map(o=>o.id===oid?{...o,history:[...(o.history||[]),msg]}:o)}:p));
+ const openOb=o=>{setSelectedPatient(o.patientId);setSelectedOb(o.id)};
+ const currentPatient=patients.find(p=>p.id===selectedPatient);
+ const currentOb=currentPatient?.obligations.find(o=>o.id===selectedOb);
+ const addPatient=f=>{
+  const n=Math.floor(100+Math.random()*899),id=f.patientCode.trim()||("PT-"+n);
+  const p={id,name:f.name,contact:f.contact||"Contact on file",discharge:f.discharge,pathway:f.pathway,status:"Active",
+   obligations:[{id:"OBL-"+n+"-A",label:f.milestone,due:f.due,state:"DETECTED",severity:"ACTION REQUIRED",reason:"New care obligation awaiting first follow-through.",owner:f.owner,evidence:"",decision:"",history:[now()+" · Continuum · Obligation created"]}],
+ notes:f.notes||""};
+  setPatients(ps=>[p,...ps]);setShowAdd(false);setPage("patients");notify("Patient added to workspace");
+ };
+ if(!currentOb)return <WorkspaceShell {...{page,setPage,patients,obligations,active,filter,setFilter,search,setSearch,selectedPatient,setSelectedPatient,openOb,setShowAdd,showAdd,addPatient,notify,mobileNav,setMobileNav}}/>;
+ return <WorkspaceShell {...{page,setPage,patients,obligations,active,filter,setFilter,search,setSearch,selectedPatient,setSelectedPatient,openOb,setShowAdd,showAdd,addPatient,notify,mobileNav,setMobileNav}} console={{patient:currentPatient,ob:currentOb,close:()=>setSelectedOb(null),updateOb,log}}/>;
+}
+function now(){return new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"})}
+
+function WorkspaceShell(p){
+ return <div className="h-screen flex overflow-hidden bg-[var(--bg)]">
+  <div className="hidden md:flex w-[245px] shrink-0 bg-[var(--surface)] border-r border-[var(--border)] p-7 flex-col justify-between">
+   <div><Brand/><nav className="mt-12 space-y-1">
+    <Side t="Overview" a={p.page==="overview"} c={()=>p.setPage("overview")}/>
+    <Side t="Escalations" a={p.page==="escalations"} c={()=>p.setPage("escalations")}/>
+    <div className="pt-6 pb-2 text-[9px] text-[var(--dim)] tracking-[.16em] px-3">WORKSPACE</div>
+    <Side t="Patients" a={p.page==="patients"||p.page==="patient"} c={()=>p.setPage("patients")}/>
+    <Side t="Care Pathways" a={p.page==="pathways"} c={()=>p.setPage("pathways")}/>
+    <Side t="Tasks" a={p.page==="tasks"} c={()=>p.setPage("tasks")}/>
+    <Side t="Resolution" a={p.page==="resolution"} c={()=>p.setPage("resolution")}/>
+    <Side t="Reporting" a={p.page==="reporting"} c={()=>p.setPage("reporting")}/>
+   </nav></div>
+   <div className="pt-5 border-t border-[var(--border)]"><div className="mono text-[8px] text-[var(--dim)]">DEMO WORKSPACE</div><div className="text-[11px] text-[var(--cream)] mt-2">Care Operations</div><div className="text-[9px] text-[var(--gold)] mt-1">Synthetic data environment</div></div>
+  </div>
+  <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
+   <header className="shrink-0 px-5 md:px-10 pt-5 md:pt-7 pb-4 border-b border-[var(--border)]">
+    <div className="flex items-center justify-between">
+     <div><div className="mono text-[8px] text-[var(--dim)] tracking-[.16em]">CONTINUUM · OPERATIONS WORKSPACE</div><h1 className="serif text-[26px] md:text-[30px] text-[var(--cream)] mt-1">{title(p.page)}</h1></div>
+     <div className="flex gap-2 items-center"><button className="md:hidden text-[var(--gold)] px-2" onClick={()=>p.setMobileNav(!p.mobileNav)}>☰</button>{p.page==="patients"&&<button onClick={()=>p.setShowAdd(true)} className="bg-[var(--gold)] text-[#19100b] px-4 py-2.5 rounded-full text-[10px] font-medium">+ Add patient</button>}</div>
+    </div>
+   </header>
+   {p.mobileNav&&<div className="md:hidden fixed inset-0 z-[80] bg-black/70" onClick={()=>p.setMobileNav(false)}><div className="w-[280px] h-full bg-[var(--surface)] p-7" onClick={e=>e.stopPropagation()}><Brand/><nav className="mt-10 space-y-1">{["overview","escalations","patients","pathways","tasks","resolution","reporting"].map(x=><Side key={x} t={title(x)} a={p.page===x||x==="patients"&&p.page==="patient"} c={()=>{p.setPage(x);p.setMobileNav(false)}}/>)}</nav></div></div>}
+   <div className="flex-1 overflow-hidden">
+    {p.page==="overview"&&<Overview {...p}/>}
+    {p.page==="patients"&&<Patients {...p}/>}
+    {p.page==="patient"&&<PatientProfile {...p}/>}
+    {p.page==="escalations"&&<Queue title="Escalations" items={p.active.filter(o=>o.severity==="CLINICAL REVIEW")} openOb={p.openOb}/>}
+    {p.page==="tasks"&&<Queue title="Open Tasks" items={p.active.filter(o=>o.severity!=="CLINICAL REVIEW")} openOb={p.openOb}/>}
+    {p.page==="resolution"&&<Queue title="Resolution Ledger" items={p.obligations.filter(o=>o.state==="RESOLVED")} openOb={p.openOb}/>}
+    {p.page==="pathways"&&<Pathways/>}
+    {p.page==="reporting"&&<Reporting obligations={p.obligations} active={p.active}/>}
+   </div>
+  </main>
+  {p.console&&<Console {...p.console} notify={p.notify}/>}
+  {p.showAdd&&<AddPatient close={()=>p.setShowAdd(false)} submit={p.addPatient}/>}
+  {p.toast&&<div className="fixed z-[100] bottom-5 right-5 bg-[var(--cream)] text-[#19100b] rounded-full px-5 py-3 text-[10px] shadow-2xl fade">{p.toast}</div>}
+ </div>
+}
+function title(x){return ({overview:"Care Operations",patients:"Patients",patient:"Patient Workspace",escalations:"Escalations",pathways:"Care Pathways",tasks:"Open Tasks",resolution:"Resolution",reporting:"Reporting"}[x]||x)}
+function Brand(){return <div className="flex items-center gap-3"><div className="w-5 h-5 rounded-full border border-[var(--gold)] relative"><span className="absolute w-1.5 h-1.5 bg-[var(--gold)] rounded-full right-0 top-0"/></div><div><div className="serif text-[17px] tracking-wider text-[var(--cream)]">Continuum</div><div className="mono text-[7px] tracking-[.14em] text-[var(--dim)]">CARE OPERATIONS</div></div></div>}
+function Side({t,a,c}){return <button onClick={c} className={`w-full text-left px-3 py-2.5 text-[11px] transition ${a?"text-[var(--gold)] bg-[var(--highlight)]":"text-[var(--muted)] hover:text-[var(--cream)]"}`}>{t}</button>}
+
+function Overview({active,obligations,filter,setFilter,openOb}){
+ const counts={action:active.filter(o=>o.severity==="ACTION REQUIRED").length,clinical:active.filter(o=>o.severity==="CLINICAL REVIEW").length,overdue:active.filter(o=>o.severity==="OVERDUE").length};
+ let list=filter==="ALL"?active:active.filter(o=>o.severity===filter);
+ const resolved=obligations.filter(o=>o.state==="RESOLVED").length,total=obligations.length;
+ return <div className="h-full overflow-y-auto p-5 md:p-10">
+  <div className="max-w-6xl">
+   <div className="grid grid-cols-2 lg:grid-cols-5 gap-px bg-[var(--border)] border border-[var(--border)] rounded-xl overflow-hidden">
+    <Metric n={obligations.length} l="Obligations tracked"/><Metric n={active.length} l="Open obligations"/><Metric n={counts.overdue} l="Overdue" risk/><Metric n={counts.clinical} l="Clinical review" risk/><Metric n={total?Math.round(resolved/total*100)+"%":"0%"} l="Completion rate" normal/>
+   </div>
+   <div className="flex items-end justify-between mt-10 mb-5"><div><div className="mono text-[8px] tracking-[.16em] text-[var(--gold)]">EXCEPTION QUEUE</div><h2 className="serif text-[27px] text-[var(--cream)] mt-2">Work requiring attention</h2></div><div className="flex gap-1 flex-wrap">{["ALL","ACTION REQUIRED","CLINICAL REVIEW","OVERDUE"].map(x=><button key={x} onClick={()=>setFilter(x)} className={`px-3 py-1.5 rounded-full text-[9px] ${filter===x?"bg-[var(--highlight)] text-[var(--gold)]":"text-[var(--dim)]"}`}>{x==="ALL"?"All":x}</button>)}</div></div>
+   <div className="border-y border-[var(--border)]">{list.length?list.map(o=><Case key={o.id} o={o} open={()=>openOb(o)}/>):<Empty text="No open exceptions in this view."/ >}</div>
+  </div>
+ </div>
+}
+function Metric({n,l,risk,normal}){return <div className="bg-[var(--surface)] p-5"><div className={`serif text-[29px] ${risk?"text-[var(--risk)]":normal?"text-[var(--normal)]":"text-[var(--gold2)]"}`}>{n}</div><div className="text-[9px] text-[var(--muted)] mt-1">{l}</div></div>}
+function Case({o,open}){return <button onClick={open} className="w-full text-left p-5 border-b border-[var(--border)] hover:bg-[var(--elev)]/60 transition"><div className="flex justify-between gap-4"><div><div className="serif text-[17px] text-[var(--cream)]">{o.patientName}</div><div className="mono text-[8px] text-[var(--dim)] mt-1">{o.id}</div></div><span className={`w-1.5 h-1.5 rounded-full mt-2 ${o.severity==="CLINICAL REVIEW"||o.severity==="OVERDUE"?"bg-[var(--risk)]":"bg-[var(--gold)]"}`}/></div><div className="flex flex-wrap gap-4 mt-3 text-[10px]"><span className="text-[var(--gold2)]">{o.label}</span><span className="text-[var(--dim)]">{o.state}</span><span className="text-[var(--dim)]">Owner: {o.owner}</span><span className="text-[var(--dim)]">Due: {o.due}</span></div><div className="text-[11px] text-[var(--muted)] mt-2 leading-5">{o.reason}</div></button>}
+function Empty({text}){return <div className="p-12 text-center text-[10px] text-[var(--dim)]">{text}</div>}
+
+function Patients({patients,search,setSearch,setSelectedPatient,setPage,setShowAdd}){const shown=patients.filter(p=>(p.name+" "+p.id+" "+p.pathway).toLowerCase().includes(search.toLowerCase()));return <div className="h-full overflow-y-auto p-5 md:p-10"><div className="max-w-6xl"><div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-7"><div><div className="mono text-[8px] text-[var(--gold)] tracking-[.16em]">PATIENT REGISTER</div><h2 className="serif text-[27px] text-[var(--cream)] mt-2">Patient workspace</h2><div className="text-[10px] text-[var(--muted)] mt-1">Synthetic records · operational demonstration only</div></div><div className="flex gap-2 flex-wrap">
+<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search patient, ID or pathway..." className="bg-[var(--surface)] border border-[var(--border)] rounded-full px-4 py-2.5 text-[10px] outline-none focus:border-[var(--gold)]"/>
+<button onClick={()=>setShowAdd(true)} className="bg-[var(--gold)] text-[#19100b] px-4 py-2 rounded-full text-[10px]">+ New patient</button>
+</div></div><div className="border border-[var(--border)] rounded-xl overflow-hidden">{shown.map(p=><button key={p.id} onClick={()=>{setSelectedPatient(p.id);setPage("patient")}} className="w-full text-left px-5 py-5 border-b last:border-0 border-[var(--border)] hover:bg-[var(--elev)] flex flex-col md:flex-row md:items-center justify-between gap-3"><div><div className="serif text-[17px] text-[var(--cream)]">{p.name}</div><div className="mono text-[8px] text-[var(--dim)] mt-1">{p.id}</div></div><div className="text-[10px] text-[var(--muted)]">{p.pathway}</div><div className="text-[10px] text-[var(--gold2)]">{p.obligations.length} obligations</div><div className="text-[10px] text-[var(--normal)]">{p.status}</div></button>)}</div></div></div>}
+function PatientProfile({patients,selectedPatient,setPage,openOb}){const p=patients.find(x=>x.id===selectedPatient);if(!p)return <Empty text="Select a patient."/>;return <div className="h-full overflow-y-auto p-5 md:p-10"><div className="max-w-6xl"><button onClick={()=>setPage("patients")} className="text-[9px] text-[var(--gold)] mb-7">← Patients</button><div className="flex justify-between gap-5 pb-7 border-b border-[var(--border)]"><div><div className="mono text-[8px] text-[var(--dim)]">{p.id}</div><h2 className="serif text-[34px] text-[var(--cream)] mt-1">{p.name}</h2><div className="text-[10px] text-[var(--muted)] mt-2">{p.pathway} · Discharged {p.discharge}</div></div><div className="text-right"><div className="mono text-[8px] text-[var(--dim)]">STATUS</div><div className="text-[10px] text-[var(--normal)] mt-1">{p.status}</div></div></div><div className="grid md:grid-cols-4 gap-3 py-7"><Info l="Contact" v={p.contact}/><Info l="Care pathway" v={p.pathway}/><Info l="Manager" v="Care Manager"/><Info l="Open obligations" v={String(p.obligations.filter(o=>o.state!=="RESOLVED").length)}/></div><div className="mono text-[8px] tracking-[.16em] text-[var(--gold)] mb-3">CARE JOURNEY</div><div className="border-l border-[var(--border)] ml-2 pl-7 space-y-7">{pathwayTemplate.milestones.map((m,i)=><div key={m.id} className="relative"><span className="absolute -left-[34px] top-1.5 w-3 h-3 rounded-full border border-[var(--gold)] bg-[var(--bg)]"/><div className="text-[13px] text-[var(--cream)]">{m.name}</div><div className="text-[10px] text-[var(--muted)] mt-1">Day {m.offset} · {m.kind} · Evidence: {m.evidence}</div></div>)}</div><div className="mono text-[8px] tracking-[.16em] text-[var(--gold)] mt-10 mb-3">OBLIGATIONS</div><div className="border border-[var(--border)] rounded-xl overflow-hidden">{p.obligations.map(o=><button key={o.id} onClick={()=>openOb({...o,patientId:p.id,patientName:p.name})} className="w-full text-left p-5 border-b last:border-0 border-[var(--border)] hover:bg-[var(--elev)]"><div className="flex justify-between gap-4"><div><div className="serif text-[16px] text-[var(--cream)]">{o.label}</div><div className="mono text-[8px] text-[var(--dim)] mt-1">{o.id}</div></div><span className="text-[9px] text-[var(--gold)]">{o.state}</span></div><div className="text-[10px] text-[var(--muted)] mt-2">{o.reason}</div><div className="text-[9px] text-[var(--dim)] mt-2">Due {o.due} · Owner {o.owner}</div></button>)}</div></div></div>}
+function Info({l,v}){return <div className="bg-[var(--surface)] rounded-lg p-4 border border-[var(--border)]"><div className="mono text-[7px] text-[var(--dim)] tracking-wide">{l}</div><div className="text-[11px] text-[var(--text)] mt-2">{v}</div></div>}
+
+function Pathways(){return <div className="h-full overflow-y-auto p-5 md:p-10"><div className="max-w-6xl"><div className="mono text-[8px] text-[var(--gold)] tracking-[.16em]">CARE PATHWAY BUILDER</div><h2 className="serif text-[30px] text-[var(--cream)] mt-2">Configured pathways</h2><p className="text-[11px] text-[var(--muted)] max-w-xl mt-3 leading-6">A pathway converts a discharge plan into a sequence of trackable obligations, deadlines, owners and evidence requirements.</p><div className="mt-8 border border-[var(--border)] rounded-xl overflow-hidden"><div className="p-5 border-b border-[var(--border)] flex justify-between"><div><div className="serif text-[18px] text-[var(--cream)]">{pathwayTemplate.name}</div><div className="mono text-[8px] text-[var(--dim)] mt-1">{pathwayTemplate.id} · {pathwayTemplate.version}</div></div><span className="text-[9px] text-[var(--normal)]">ACTIVE</span></div>{pathwayTemplate.milestones.map((m,i)=><div key={m.id} className="p-5 border-b last:border-0 border-[var(--border)] grid md:grid-cols-[45px_1fr_120px_1.3fr] gap-3 items-center"><div className="mono text-[9px] text-[var(--gold)]">0{i+1}</div><div><div className="text-[12px] text-[var(--cream)]">{m.name}</div><div className="text-[9px] text-[var(--dim)]">Day {m.offset}</div></div><div className="text-[9px] text-[var(--muted)]">{m.kind}</div><div className="text-[9px] text-[var(--muted)]">Evidence: {m.evidence}</div></div>)}</div></div></div>}
+function Reporting({obligations,active}){const resolved=obligations.filter(o=>o.state==="RESOLVED").length,overdue=active.filter(o=>o.severity==="OVERDUE").length,clinical=active.filter(o=>o.severity==="CLINICAL REVIEW").length;return <div className="h-full overflow-y-auto p-5 md:p-10"><div className="max-w-6xl"><div className="mono text-[8px] text-[var(--gold)] tracking-[.16em]">OPERATIONAL REPORTING</div><h2 className="serif text-[30px] text-[var(--cream)] mt-2">Care completion visibility</h2><div className="grid md:grid-cols-3 gap-4 mt-8"><Report n={resolved} l="Resolved obligations"/><Report n={overdue} l="Overdue exceptions"/><Report n={clinical} l="Clinical review routes"/></div><div className="mt-8 border border-[var(--border)] rounded-xl p-6"><div className="serif text-[19px] text-[var(--cream)]">Operational interpretation</div><p className="text-[11px] text-[var(--muted)] leading-6 mt-3">Reporting is designed around the questions an operator needs answered: what remains open, what is overdue, where clinical review is required, who owns the work, and what evidence closes each obligation.</p></div></div></div>}
+function Report({n,l}){return <div className="bg-[var(--surface)] border border-[var(--border)] rounded-xl p-6"><div className="serif text-[32px] text-[var(--gold2)]">{n}</div><div className="text-[10px] text-[var(--muted)] mt-2">{l}</div></div>}
+
+function Queue({title,items,openOb}){return <div className="h-full overflow-y-auto p-5 md:p-10"><div className="max-w-5xl"><div className="mono text-[8px] text-[var(--gold)] tracking-[.16em]">WORK QUEUE</div><h2 className="serif text-[30px] text-[var(--cream)] mt-2">{title}</h2><div className="text-[10px] text-[var(--muted)] mt-1 mb-7">{items.length} record{items.length!==1?"s":""}</div>{items.length?items.map(o=><Case key={o.id} o={o} open={()=>openOb(o)}/>):<Empty text="Nothing here needs attention."/>}</div></div>}
+
+function Console({patient,ob,close,updateOb,log,notify}){
+ const [note,setNote]=useState(ob.evidence||""),[decision,setDecision]=useState(ob.decision||"");
+ useEffect(()=>{setNote(ob.evidence||"");setDecision(ob.decision||"")},[ob.id]);
+ const transitions={DETECTED:["ACKNOWLEDGED","Acknowledge exception"],ACKNOWLEDGED:["ASSIGNED","Assign owner"],ASSIGNED:["IN PROGRESS","Start outreach"],"IN PROGRESS":["PENDING OUTCOME","Record outcome"],"PENDING OUTCOME":["VERIFIED","Verify evidence"],VERIFIED:["RESOLVED","Mark resolved"]};
+ const advance=()=>{
+  if(ob.state==="DETECTED"&&ob.severity==="CLINICAL REVIEW"&&!decision){notify("Record a clinical review decision first");return}
+  if(ob.state==="PENDING OUTCOME"&&!note.trim()){notify("Add verification evidence first");return}
+  const t=transitions[ob.state];if(!t)return;
+  const patch={state:t[0],evidence:note,decision,owner:ob.owner==="Unassigned"?"Care Manager":ob.owner};
+  updateOb(patient.id,ob.id,patch);log(patient.id,ob.id,now()+" · "+(t[1])+" · "+patient.name);notify(t[0]==="RESOLVED"?"Care obligation resolved":"Workflow advanced");
+ };
+ const assign=()=>{updateOb(patient.id,ob.id,{owner:"Care Manager",state:"ASSIGNED"});log(patient.id,ob.id,now()+" · Care Manager · Owner assigned");notify("Case assigned")};
+ return <aside className="fixed md:relative inset-x-0 bottom-0 md:inset-auto z-50 md:w-[400px] bg-[var(--surface)] border-l border-[var(--border)] shadow-2xl flex flex-col max-h-[92vh] md:max-h-none md:h-full">
+  <div className="px-6 py-5 border-b border-[var(--border)] flex justify-between"><div><div className="mono text-[8px] tracking-[.15em] text-[var(--gold)]">OPERATIONS CONSOLE</div><div className="serif text-[18px] text-[var(--cream)] mt-1">{patient.name}</div><div className="mono text-[7px] text-[var(--dim)] mt-1">{ob.id}</div></div><button onClick={close} className="text-[var(--dim)] text-xl">×</button></div>
+  <div className="overflow-y-auto p-6 space-y-6">
+   <div className="grid grid-cols-2 gap-3"><Info l="Milestone" v={ob.label}/><Info l="Due" v={ob.due}/><Info l="State" v={ob.state}/><Info l="Owner" v={ob.owner}/></div>
+   <div><div className="mono text-[8px] text-[var(--dim)] tracking-wide">WHY THIS IS FLAGGED</div><div className="text-[11px] text-[var(--muted)] leading-5 mt-2">{ob.reason}</div></div>
+   {ob.severity==="CLINICAL REVIEW"&&<div className="rounded-xl border border-[var(--risk)]/30 bg-[var(--risk)]/[.06] p-4"><div className="mono text-[8px] text-[var(--risk)]">CLINICAL REVIEW GATE</div><div className="text-[10px] text-[var(--muted)] leading-5 mt-2">A clinical decision must be recorded before this evidence can be verified.</div><select value={decision} onChange={e=>setDecision(e.target.value)} className="mt-3 w-full bg-[var(--elev)] border border-[var(--border)] rounded-lg p-3 text-[10px] text-[var(--text)]"><option value="">Select demo decision...</option><option>Reviewed — No Further Action Required</option><option>Follow-up Required</option><option>Additional Information Requested</option><option>Escalated According to Local Protocol</option></select></div>}
+   {(ob.state==="PENDING OUTCOME"||ob.state==="VERIFIED"||ob.state==="RESOLVED")&&<div><div className="mono text-[8px] text-[var(--dim)] tracking-wide mb-2">VERIFICATION EVIDENCE</div><textarea value={note} onChange={e=>setNote(e.target.value)} rows="4" placeholder="Record what happened, when, and what confirms completion." className="w-full bg-[var(--elev)] border border-[var(--border)] rounded-xl p-3 text-[11px] text-[var(--text)] outline-none focus:border-[var(--gold)] resize-none"/></div>}
+   <div>{ob.state==="ACKNOWLEDGED"&&<button onClick={assign} className="w-full py-3.5 rounded-full text-[10px] bg-[var(--gold)] text-[#19100b]">Assign owner</button>}{transitions[ob.state]&&ob.state!=="ACKNOWLEDGED"&&<button onClick={advance} className="w-full py-3.5 rounded-full text-[10px] bg-[var(--gold)] text-[#19100b]">{transitions[ob.state][1]}</button>}{ob.state==="RESOLVED"&&<div className="text-center text-[10px] text-[var(--normal)] py-3">✓ Obligation resolved</div>}</div>
+   <div><div className="mono text-[8px] text-[var(--dim)] tracking-wide mb-3">ACTIVITY TRACE</div><div className="space-y-2">{(ob.history||[]).map((h,i)=><div key={i} className="text-[9px] text-[var(--muted)] border-b border-[var(--border)] pb-2">{h}</div>)}</div></div>
+   <div className="pt-4 border-t border-[var(--border)] text-[8px] text-[var(--dim)] leading-5">Prototype uses synthetic data only. Production deployment would require secure authentication, role controls, audit logging, data protection and an appropriate backend.</div>
+  </div>
+ </aside>
+}
+
+function AddPatient({close,submit}){
+ const [f,setF]=useState({
+  name:"",patientCode:"",contact:"",discharge:"16 Aug 2026",
+  pathway:"General Post-Discharge",milestone:"Day 7 Follow-Up",
+  due:"23 Aug 2026",owner:"Unassigned",notes:""
+ });
+ const s=(k,v)=>setF({...f,[k]:v});
+ return <div className="fixed inset-0 z-[90] bg-black/70 flex items-center justify-center p-5">
+  <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[var(--surface)] border border-[var(--border)] rounded-2xl p-7 shadow-2xl fade">
+   <div className="flex justify-between">
+    <div>
+     <div className="mono text-[8px] tracking-[.16em] text-[var(--gold)]">PATIENT INTAKE</div>
+     <h2 className="serif text-[25px] text-[var(--cream)] mt-1">Create patient record</h2>
+     <p className="text-[10px] text-[var(--muted)] mt-2">Enter a patient into the operational workspace. Use synthetic information for this prototype.</p>
+    </div>
+    <button onClick={close} className="text-[var(--dim)] text-xl">×</button>
+   </div>
+
+   <div className="mt-7">
+    <div className="mono text-[8px] tracking-[.14em] text-[var(--gold)] mb-3">01 / PATIENT DETAILS</div>
+    <div className="grid md:grid-cols-2 gap-4">
+     <Field l="Patient display name *" v={f.name} ph="e.g. J. Carter" c={v=>s("name",v)}/>
+     <Field l="Patient ID / reference" v={f.patientCode} ph="Optional — e.g. PT-204" c={v=>s("patientCode",v)}/>
+     <Field l="Contact / preferred channel" v={f.contact} ph="Phone, email or channel reference" c={v=>s("contact",v)}/>
+     <Field l="Discharge date" v={f.discharge} c={v=>s("discharge",v)}/>
+    </div>
+   </div>
+
+   <div className="mt-7 pt-6 border-t border-[var(--border)]">
+    <div className="mono text-[8px] tracking-[.14em] text-[var(--gold)] mb-3">02 / CARE PATHWAY</div>
+    <div className="grid md:grid-cols-2 gap-4">
+     <SelectField l="Care pathway" v={f.pathway} c={v=>s("pathway",v)} options={["General Post-Discharge","Post-Operative Follow-Up","Specialist Referral Pathway","Chronic Care Follow-Up"]}/>
+     <SelectField l="First obligation" v={f.milestone} c={v=>s("milestone",v)} options={["Day 3 Follow-Up","Day 7 Follow-Up","Day 14 Evidence Gate","Day 30 Care Review","Appointment Confirmation"]}/>
+     <Field l="Obligation due" v={f.due} c={v=>s("due",v)}/>
+     <SelectField l="Initial owner" v={f.owner} c={v=>s("owner",v)} options={["Unassigned","Care Manager","Coordinator 01","Coordinator 02"]}/>
+    </div>
+   </div>
+
+   <div className="mt-7 pt-6 border-t border-[var(--border)]">
+    <div className="mono text-[8px] tracking-[.14em] text-[var(--gold)] mb-3">03 / OPERATIONAL NOTES</div>
+    <textarea value={f.notes} onChange={e=>s("notes",e.target.value)} rows="4" placeholder="Add non-clinical operational notes, handoff context or follow-up instructions..." className="w-full bg-[var(--elev)] border border-[var(--border)] rounded-xl p-3 text-[10px] text-[var(--text)] outline-none focus:border-[var(--gold)] resize-none"/>
+   </div>
+
+   <div className="flex gap-2 mt-7">
+    <button onClick={close} className="flex-1 py-3 rounded-full text-[10px] border border-[var(--border)] text-[var(--muted)]">Cancel</button>
+    <button disabled={!f.name.trim()} onClick={()=>submit(f)} className="flex-1 py-3 rounded-full text-[10px] bg-[var(--gold)] text-[#19100b] disabled:opacity-30">Create patient record</button>
+   </div>
+  </div>
+ </div>
+}
+function SelectField({l,v,c,options}){
+ return <label className="mono text-[7px] text-[var(--muted)]">{l}
+  <select value={v} onChange={e=>c(e.target.value)} className="block mt-1.5 w-full bg-[var(--elev)] border border-[var(--border)] rounded-lg px-3 py-2.5 text-[10px] text-[var(--text)] outline-none focus:border-[var(--gold)]">
+   {options.map(o=><option key={o}>{o}</option>)}
+  </select>
+ </label>
+}
+
+function Field({l,v,c,ph}){return <label className="mono text-[7px] text-[var(--muted)]">{l}<input value={v} placeholder={ph} onChange={e=>c(e.target.value)} className="block mt-1.5 w-full bg-[var(--elev)] border border-[var(--border)] rounded-lg px-3 py-2.5 text-[10px] text-[var(--text)] outline-none focus:border-[var(--gold)]"/></label>}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body></html>
